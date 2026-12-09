@@ -18,6 +18,11 @@ vm_network: "VM Network"
 vm_disk_gb: 80
 vm_memory_mb: 4096
 vm_num_cpus: 2
+# Dica de guest OS para o VMware (otimização). Default: ubuntu64Guest (família
+# Debian, aceito amplamente). Os ids debianXX_64Guest variam por versão do ESXi e
+# alguns hosts rejeitam (erro configSpec.guestId). Informe só se precisar de um id
+# específico suportado pelo seu ESXi.
+vm_guest_id: "ubuntu64Guest"
 
 # Identidade criada pelo preseed
 vm_username: "kali"

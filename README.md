@@ -128,7 +128,9 @@ conforme a release do Kali:
   `xorriso -as mkisofs`;
 - o espelho do preseed (`http.kali.org` / `kali-rolling`) e a seleção de pacotes
   (hoje: base enxuta, sem desktop/metapacote);
-- `guest_id: debian12_64Guest` (troque se o seu vCenter preferir outro id Debian).
+- `guest_id`: default `ubuntu64Guest` (família Debian, aceito amplamente). Os ids
+  `debianXX_64Guest` variam por versão do ESXi e alguns hosts rejeitam com
+  `configSpec.guestId` — sobrescreva com `vm_guest_id` se quiser outro id.
 
 Use `-e keep_build_files=true` para manter `build/<slug>/` e inspecionar a ISO
 remasterizada quando algo falhar.

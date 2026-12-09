@@ -103,8 +103,11 @@
     folder: /
     name: '{{ vm_name }}'
     state: present
-    # Kali é baseado em Debian; o guest_id Debian evita avisos do vCenter.
-    guest_id: debian12_64Guest
+    # guest_id é só uma dica de otimização do VMware; os ids Debian (debianXX_64Guest)
+    # variam conforme a versão do ESXi e alguns hosts rejeitam (configSpec.guestId).
+    # O ubuntu64Guest (família Debian, 64-bit) é aceito amplamente. Sobrescreva com
+    # vm_guest_id se quiser um id específico suportado pelo seu ESXi.
+    guest_id: '{{ vm_guest_id | default("ubuntu64Guest") }}'
     # Descricao da VM no vCenter. O vm_name e um id (vm-<hex>), entao e aqui que
     # fica o nome legivel dado pelo usuario.
     annotation: '{{ vm_annotation | default("") }}'
