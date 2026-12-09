@@ -42,10 +42,18 @@ vm_ssh_private_key_file: ""
 # linha de boot), para evitar timeouts de apt/mirror em redes sem upstream IPv6.
 disable_ipv6: true
 
-# Mirror de pacotes usado pelo instalador (debian-installer). Defaults = redirector
-# oficial do Kali. Se a saída da rede for filtrada ou exigir proxy, ajuste aqui.
-# vm_apt_proxy ex.: "http://10.255.0.1:3128" (vazio = sem proxy).
-vm_kali_mirror_host: "http.kali.org"
+# Por padrão a base é instalada SÓ do CD (a ISO installer traz o pool completo),
+# sem depender de mirror de rede durante a instalação. Deixe false a menos que
+# precise puxar pacotes do mirror já no instalador. O redirector http.kali.org
+# costuma apontar para mirrors inalcançáveis em redes internas ("Bad archive
+# mirror"); por isso o default aqui é a CDN direta kali.download.
+vm_use_network_mirror: false
+
+# Mirror gravado no /etc/apt/sources.list do sistema instalado (fase pós-boot:
+# ansible instala docker e ferramentas). kali.download = CDN oficial (Cloudflare),
+# endpoint estável, sem redirect. Se a rede exigir proxy, preencha vm_apt_proxy
+# (ex.: "http://10.255.0.1:3128"; vazio = sem proxy).
+vm_kali_mirror_host: "kali.download"
 vm_kali_mirror_dir: "/kali"
 vm_kali_mirror_suite: "kali-rolling"
 vm_apt_proxy: ""

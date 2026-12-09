@@ -16,13 +16,17 @@ d-i netcfg/hostname string {{ vm_hostname | default(vm_name) }}
 d-i netcfg/wireless_wep string
 d-i hw-detect/load_firmware boolean true
 
-### Espelho de pacotes (Kali rolling)
-# Configurável via vars: vm_kali_mirror_host / _dir / _suite e vm_apt_proxy.
-# Defaults = redirector oficial do Kali. Se a saída da rede for filtrada, aponte
-# vm_apt_proxy para o proxy (ex.: http://10.255.0.1:3128).
+### Espelho de pacotes
+# A base é instalada SÓ do CD (a ISO installer do Kali traz o pool completo:
+# openssh-server, open-vm-tools, sudo etc.). Não dependemos de mirror de rede
+# durante a instalação — evita a tela "Bad archive mirror" quando o redirector
+# http.kali.org aponta para um mirror que a rede interna não alcança.
+# O sources.list do sistema instalado é escrito no late_command (CDN kali.download),
+# para a fase pós-boot (ansible) que instala docker e ferramentas.
+d-i apt-setup/use_mirror boolean {{ 'true' if (vm_use_network_mirror | default(false)) else 'false' }}
 d-i mirror/country string manual
 d-i mirror/protocol string http
-d-i mirror/http/hostname string {{ vm_kali_mirror_host | default('http.kali.org') }}
+d-i mirror/http/hostname string {{ vm_kali_mirror_host | default('kali.download') }}
 d-i mirror/http/directory string {{ vm_kali_mirror_dir | default('/kali') }}
 d-i mirror/http/proxy string {{ vm_apt_proxy | default('') }}
 d-i mirror/suite string {{ vm_kali_mirror_suite | default('kali-rolling') }}
@@ -57,7 +61,6 @@ d-i partman-partitioning/no_bootable_gpt_biosgrub boolean true
 
 ### Instalação base
 d-i base-installer/install-recommends boolean true
-d-i apt-setup/use_mirror boolean true
 # Kali não usa a seleção de tarefas/metapacotes do tasksel aqui: a base fica
 # enxuta (headless) e as ferramentas entram depois, pelos playbooks do template.
 tasksel tasksel/first multiselect
@@ -91,6 +94,7 @@ d-i preseed/late_command string \
     in-target chmod 440 /etc/sudoers.d/90-vmmanager ; \
     in-target systemctl enable ssh ; \
     in-target systemctl enable open-vm-tools ; \
+    printf 'deb http://%s%s %s main contrib non-free non-free-firmware\n' '{{ vm_kali_mirror_host | default("kali.download") }}' '{{ vm_kali_mirror_dir | default("/kali") }}' '{{ vm_kali_mirror_suite | default("kali-rolling") }}' > /target/etc/apt/sources.list ; \
     in-target mkdir -p /var/lib/cloud/instance ; \
     in-target touch /var/lib/cloud/instance/boot-finished ; \
 {% if disable_ipv6 | default(true) %}
