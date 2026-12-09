@@ -87,6 +87,10 @@
     datastore: '{{ temp_datastore }}'
     src: '{{ autoinstall_iso }}'
     path: '{{ file_path }}'
+    # O default do módulo é 10s — curto demais para uma ISO de vários GB (a
+    # installer do Kali regravada). O PUT estoura, vira URLError e o módulo quebra
+    # com "'URLError' object is not subscriptable", mascarando o timeout real.
+    timeout: '{{ vm_iso_upload_timeout | default(1800) | int }}'
   delegate_to: '{{ vcenter_address }}'
 
 - name: Check uploaded ISO file

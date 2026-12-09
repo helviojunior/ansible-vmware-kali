@@ -66,6 +66,10 @@ install_controller_deps: false
 # mantendo em cache apenas a ISO original. true mantém tudo (para depurar o preseed).
 keep_build_files: false
 
+# Timeout (s) do upload da ISO de autoinstall para o datastore. O default do
+# módulo vsphere_copy é 10s — curto demais para a ISO do Kali (vários GB).
+vm_iso_upload_timeout: 1800
+
 # Diretório de cache da ISO original.
 iso_cache_dir: "iso_cache"
 
