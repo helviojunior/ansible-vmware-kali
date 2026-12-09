@@ -65,7 +65,7 @@ d-i base-installer/install-recommends boolean true
 # enxuta (headless) e as ferramentas entram depois, pelos playbooks do template.
 tasksel tasksel/first multiselect
 d-i pkgsel/run_tasksel boolean false
-d-i pkgsel/include string openssh-server open-vm-tools sudo python3 curl ca-certificates ifupdown isc-dhcp-client
+d-i pkgsel/include string openssh-server open-vm-tools sudo python3 curl ca-certificates
 d-i pkgsel/upgrade select none
 popularity-contest popularity-contest/participate boolean false
 
@@ -94,9 +94,13 @@ d-i preseed/late_command string \
     in-target chmod 440 /etc/sudoers.d/90-vmmanager ; \
     in-target systemctl enable ssh ; \
     in-target systemctl enable open-vm-tools ; \
-    in-target systemctl enable networking ; \
     printf 'deb http://%s%s %s main contrib non-free non-free-firmware\n' '{{ vm_kali_mirror_host | default("kali.download") }}' '{{ vm_kali_mirror_dir | default("/kali") }}' '{{ vm_kali_mirror_suite | default("kali-rolling") }}' > /target/etc/apt/sources.list ; \
-    { printf 'auto lo\niface lo inet loopback\n'; for i in $(sed -n 's/^ *\(e[nt][a-z0-9]*\):.*/\1/p' /proc/net/dev); do printf '\nallow-hotplug %s\niface %s inet dhcp\n' "$i" "$i"; done; } > /target/etc/network/interfaces ; \
+    printf 'auto lo\niface lo inet loopback\n' > /target/etc/network/interfaces ; \
+    in-target mkdir -p /etc/systemd/network ; \
+    printf '[Match]\nName=en* eth*\n\n[Network]\nDHCP=ipv4\n' > /target/etc/systemd/network/10-dhcp.network ; \
+    in-target systemctl enable systemd-networkd ; \
+    in-target systemctl enable systemd-resolved ; \
+    in-target ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf ; \
     in-target mkdir -p /var/lib/cloud/instance ; \
     in-target touch /var/lib/cloud/instance/boot-finished ; \
 {% if disable_ipv6 | default(true) %}

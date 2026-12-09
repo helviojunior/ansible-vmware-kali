@@ -94,11 +94,12 @@ O IP da VM fica em `output/<vm_name>_ip.txt`.
 - `open-vm-tools` instalado e habilitado — é por ele que o vCenter reporta o IP
   do guest (atenção: o `hostName` é reportado via backdoor VMware mesmo **sem** rede;
   o `ipAddress` só aparece quando a interface pega IP);
-- rede por DHCP em **toda** interface ethernet: o `late_command` reescreve
-  `/etc/network/interfaces` com `allow-hotplug <iface> / dhcp` para cada NIC detectada
-  (independe do nome — `ens160`, `eth0`…), e `ifupdown`/`isc-dhcp-client` vêm do CD.
-  Sem isso, numa instalação offline o `netcfg` às vezes não deixa a interface
-  configurada e o guest sobe sem IPv4;
+- rede por DHCP via **`systemd-networkd`** (cliente DHCP embutido no systemd — não
+  depende de pacote externo, que o Kali rolling já não traz, p.ex. `isc-dhcp-client`).
+  O `late_command` grava `/etc/systemd/network/10-dhcp.network` casando `en*`/`eth*`
+  (independe do nome da NIC) e habilita `systemd-networkd`+`systemd-resolved`. Sem
+  isso, numa instalação offline o `netcfg` às vezes não deixa a interface configurada
+  e o guest sobe sem IPv4;
 - base **headless e enxuta** (sem desktop nem metapacote de ferramentas): as
   ferramentas de pentest entram depois, pelos playbooks do template no vm_manager;
 - IPv6 desligado por sysctl (`/etc/sysctl.d/99-disable-ipv6.conf`). `-e disable_ipv6=false` mantém o IPv6;
