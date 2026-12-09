@@ -99,9 +99,9 @@ d-i preseed/late_command string \
     in-target mkdir -p /etc/systemd/network ; \
     printf '[Match]\nName=en* eth*\n\n[Network]\nDHCP=ipv4\n' > /target/etc/systemd/network/10-dhcp.network ; \
     in-target systemctl enable systemd-networkd ; \
-    in-target systemctl enable systemd-resolved ; \
     in-target systemctl enable systemd-networkd-wait-online ; \
-    in-target ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf ; \
+    in-target rm -f /etc/resolv.conf ; \
+    printf 'nameserver %s\nnameserver %s\n' '{{ vm_dns_primary | default("1.1.1.1") }}' '{{ vm_dns_secondary | default("8.8.8.8") }}' > /target/etc/resolv.conf ; \
     in-target mkdir -p /var/lib/cloud/instance ; \
     in-target touch /var/lib/cloud/instance/boot-finished ; \
 {% if disable_ipv6 | default(true) %}

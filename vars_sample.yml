@@ -58,6 +58,14 @@ vm_kali_mirror_dir: "/kali"
 vm_kali_mirror_suite: "kali-rolling"
 vm_apt_proxy: ""
 
+# DNS do sistema instalado. A rede é por systemd-networkd (DHCP embutido no
+# systemd); o systemd-resolved NÃO vem na instalação mínima do Kali, então o
+# /etc/resolv.conf é gravado estático. Defaults = resolvers públicos (resolvem
+# kali.download, repositórios do Docker etc.). Numa rede com DNS interno
+# obrigatório, aponte para o resolver interno.
+vm_dns_primary: "1.1.1.1"
+vm_dns_secondary: "8.8.8.8"
+
 # Instalar as dependências python do controller (jmespath, netaddr, requests).
 # Deixe false quando o controller já as tiver (ex.: container do vm_manager).
 install_controller_deps: false

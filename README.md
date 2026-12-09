@@ -97,9 +97,13 @@ O IP da VM fica em `output/<vm_name>_ip.txt`.
 - rede por DHCP via **`systemd-networkd`** (cliente DHCP embutido no systemd — não
   depende de pacote externo, que o Kali rolling já não traz, p.ex. `isc-dhcp-client`).
   O `late_command` grava `/etc/systemd/network/10-dhcp.network` casando `en*`/`eth*`
-  (independe do nome da NIC) e habilita `systemd-networkd`+`systemd-resolved`. Sem
-  isso, numa instalação offline o `netcfg` às vezes não deixa a interface configurada
-  e o guest sobe sem IPv4;
+  (independe do nome da NIC). Sem isso, numa instalação offline o `netcfg` às vezes
+  não deixa a interface configurada e o guest sobe sem IPv4;
+- DNS via `/etc/resolv.conf` **estático** (`vm_dns_primary`/`vm_dns_secondary`, default
+  `1.1.1.1`/`8.8.8.8`). O `systemd-resolved` **não** vem na instalação mínima do Kali,
+  então não dá para depender dele; o resolv.conf estático garante resolução de nomes
+  (`kali.download`, Docker) na fase pós-boot. Rede com DNS interno obrigatório: aponte
+  `vm_dns_primary` para o resolver interno;
 - base **headless e enxuta** (sem desktop nem metapacote de ferramentas): as
   ferramentas de pentest entram depois, pelos playbooks do template no vm_manager;
 - IPv6 desligado por sysctl (`/etc/sysctl.d/99-disable-ipv6.conf`). `-e disable_ipv6=false` mantém o IPv6;
