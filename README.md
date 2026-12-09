@@ -70,8 +70,17 @@ O IP da VM fica em `output/<vm_name>_ip.txt`.
 | `vm_password_hash` | hash crypt(3)/SHA-512 da senha. Vazio = gerado de `vm_password` |
 | `vm_ssh_public_key` | chave pública autorizada para `vm_username` **e root** |
 | `vm_ssh_private_key_file` | opcional: liga o smoke test de SSH ao final |
-| `disable_ipv6` | desliga o IPv6 no sistema instalado (padrão: `true`) |
+| `disable_ipv6` | desliga o IPv6 no sistema instalado **e no kernel do instalador** (`ipv6.disable=1`), padrão `true` |
+| `vm_kali_mirror_host` / `_dir` / `_suite` | mirror usado pelo instalador (padrão: `http.kali.org` `/kali` `kali-rolling`) |
+| `vm_apt_proxy` | proxy HTTP de saída para o apt do instalador (ex.: `http://10.255.0.1:3128`); vazio = sem proxy |
 | `install_controller_deps` | `true` instala as deps python do controller |
+
+> **"Bad archive mirror" no instalador:** a base vem do CD, mas pacotes como
+> `open-vm-tools` são baixados do mirror de rede. Se o instalador parar em *Configure
+> the package manager*, a VM não tem saída para `http.kali.org`. Confira no console
+> virtual 4 (`Ctrl+Alt+F4`) a causa real (DNS, timeout, proxy) e ajuste
+> `vm_kali_mirror_host`/`vm_apt_proxy`. O IPv6 já é desligado no boot do instalador
+> para evitar o timeout de AAAA, a causa mais comum em VM nova via DHCP.
 
 ## O que a VM entrega
 

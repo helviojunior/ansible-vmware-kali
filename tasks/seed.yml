@@ -111,7 +111,7 @@
       timeout 10
       label auto
         kernel /install.amd/vmlinuz
-        append auto=true priority=critical preseed/file=/cdrom/preseed.cfg initrd=/install.amd/initrd.gz vga=788 --- quiet
+        append auto=true priority=critical preseed/file=/cdrom/preseed.cfg initrd=/install.amd/initrd.gz ipv6.disable=1 vga=788 --- quiet
   delegate_to: localhost
 
 # EFI (grub): rede de segurança caso a VM seja criada/alterada para firmware EFI.
@@ -130,7 +130,7 @@
     set timeout=3
     set default=0
     menuentry "Automated install (preseed)" {
-        linux /install.amd/vmlinuz auto=true priority=critical preseed/file=/cdrom/preseed.cfg vga=788 --- quiet
+        linux /install.amd/vmlinuz auto=true priority=critical preseed/file=/cdrom/preseed.cfg ipv6.disable=1 vga=788 --- quiet
         initrd /install.amd/initrd.gz
     }
     EOF

@@ -17,11 +17,15 @@ d-i netcfg/wireless_wep string
 d-i hw-detect/load_firmware boolean true
 
 ### Espelho de pacotes (Kali rolling)
+# Configurável via vars: vm_kali_mirror_host / _dir / _suite e vm_apt_proxy.
+# Defaults = redirector oficial do Kali. Se a saída da rede for filtrada, aponte
+# vm_apt_proxy para o proxy (ex.: http://10.255.0.1:3128).
 d-i mirror/country string manual
-d-i mirror/http/hostname string http.kali.org
-d-i mirror/http/directory string /kali
-d-i mirror/http/proxy string
-d-i mirror/suite string kali-rolling
+d-i mirror/protocol string http
+d-i mirror/http/hostname string {{ vm_kali_mirror_host | default('http.kali.org') }}
+d-i mirror/http/directory string {{ vm_kali_mirror_dir | default('/kali') }}
+d-i mirror/http/proxy string {{ vm_apt_proxy | default('') }}
+d-i mirror/suite string {{ vm_kali_mirror_suite | default('kali-rolling') }}
 
 ### Relógio e fuso
 d-i clock-setup/utc boolean true

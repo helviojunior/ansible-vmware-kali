@@ -38,7 +38,17 @@ vm_ssh_public_key: ""
 vm_ssh_private_key_file: ""
 
 # Desliga o IPv6 no sistema instalado (sysctl, via late_command do preseed).
+# O IPv6 também é desligado no kernel do próprio instalador (ipv6.disable=1 na
+# linha de boot), para evitar timeouts de apt/mirror em redes sem upstream IPv6.
 disable_ipv6: true
+
+# Mirror de pacotes usado pelo instalador (debian-installer). Defaults = redirector
+# oficial do Kali. Se a saída da rede for filtrada ou exigir proxy, ajuste aqui.
+# vm_apt_proxy ex.: "http://10.255.0.1:3128" (vazio = sem proxy).
+vm_kali_mirror_host: "http.kali.org"
+vm_kali_mirror_dir: "/kali"
+vm_kali_mirror_suite: "kali-rolling"
+vm_apt_proxy: ""
 
 # Instalar as dependências python do controller (jmespath, netaddr, requests).
 # Deixe false quando o controller já as tiver (ex.: container do vm_manager).
