@@ -99,11 +99,12 @@ O IP da VM fica em `output/<vm_name>_ip.txt`.
   O `late_command` grava `/etc/systemd/network/10-dhcp.network` casando `en*`/`eth*`
   (independe do nome da NIC). Sem isso, numa instalação offline o `netcfg` às vezes
   não deixa a interface configurada e o guest sobe sem IPv4;
-- DNS via `/etc/resolv.conf` **estático** (`vm_dns_primary`/`vm_dns_secondary`, default
-  `1.1.1.1`/`8.8.8.8`). O `systemd-resolved` **não** vem na instalação mínima do Kali,
-  então não dá para depender dele; o resolv.conf estático garante resolução de nomes
-  (`kali.download`, Docker) na fase pós-boot. Rede com DNS interno obrigatório: aponte
-  `vm_dns_primary` para o resolver interno;
+- DNS via serviço `vmm-resolvconf` (oneshot no boot): como o `systemd-resolved` **não**
+  vem na instalação mínima do Kali, esse serviço gera o `/etc/resolv.conf` a partir do
+  **DNS que o DHCP entregou ao `systemd-networkd`** (lido de `/run/systemd/netif/links/*`).
+  Funciona em qualquer rede — inclusive onde o DNS externo é bloqueado e só o resolver
+  interno resolve. `vm_dns_primary`/`vm_dns_secondary` (default `1.1.1.1`/`8.8.8.8`) são
+  só o **fallback**, usados quando o DHCP não informa DNS;
 - base **headless e enxuta** (sem desktop nem metapacote de ferramentas): as
   ferramentas de pentest entram depois, pelos playbooks do template no vm_manager;
 - IPv6 desligado por sysctl (`/etc/sysctl.d/99-disable-ipv6.conf`). `-e disable_ipv6=false` mantém o IPv6;

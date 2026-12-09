@@ -100,6 +100,13 @@ d-i preseed/late_command string \
     printf '[Match]\nName=en* eth*\n\n[Network]\nDHCP=ipv4\n' > /target/etc/systemd/network/10-dhcp.network ; \
     in-target systemctl enable systemd-networkd ; \
     in-target systemctl enable systemd-networkd-wait-online ; \
+    printf '%s' 'IyEvYmluL3NoCiMgR2VyYSAvZXRjL3Jlc29sdi5jb25mIGEgcGFydGlyIGRvIEROUyBxdWUgbyBESENQIGVudHJlZ291IGFvIHN5c3RlbWQtbmV0d29ya2QuCiMgRmFsbGJhY2sgcGFyYSBfX0ROUzFfXy9fX0ROUzJfXyBxdWFuZG8gbyBESENQIG5hbyBpbmZvcm1hIG5lbmh1bSBETlMuCmQ9JChzZWQgLW4gJ3MvXkROUz0vL3AnIC9ydW4vc3lzdGVtZC9uZXRpZi9saW5rcy8qIDI+L2Rldi9udWxsKQo6ID4gL2V0Yy9yZXNvbHYuY29uZi50bXAKZm9yIHMgaW4gJGQ7IGRvCiAgY2FzZSAiJHMiIGluICo6KikgY29udGludWUgOzsgZXNhYwogIFsgLW4gIiRzIiBdICYmIGVjaG8gIm5hbWVzZXJ2ZXIgJHMiID4+IC9ldGMvcmVzb2x2LmNvbmYudG1wCmRvbmUKaWYgWyAhIC1zIC9ldGMvcmVzb2x2LmNvbmYudG1wIF07IHRoZW4KICBlY2hvICJuYW1lc2VydmVyIF9fRE5TMV9fIiA+PiAvZXRjL3Jlc29sdi5jb25mLnRtcAogIGVjaG8gIm5hbWVzZXJ2ZXIgX19ETlMyX18iID4+IC9ldGMvcmVzb2x2LmNvbmYudG1wCmZpCm12IC9ldGMvcmVzb2x2LmNvbmYudG1wIC9ldGMvcmVzb2x2LmNvbmYKY2htb2QgNjQ0IC9ldGMvcmVzb2x2LmNvbmYK' > /target/tmp/vmm-rc.b64 ; \
+    in-target sh -c 'base64 -d /tmp/vmm-rc.b64 > /usr/local/sbin/vmm-resolvconf && rm -f /tmp/vmm-rc.b64' ; \
+    in-target sed -i 's/__DNS1__/{{ vm_dns_primary | default("1.1.1.1") }}/; s/__DNS2__/{{ vm_dns_secondary | default("8.8.8.8") }}/' /usr/local/sbin/vmm-resolvconf ; \
+    in-target chmod 755 /usr/local/sbin/vmm-resolvconf ; \
+    printf '%s' 'W1VuaXRdCkRlc2NyaXB0aW9uPUdlcmEgL2V0Yy9yZXNvbHYuY29uZiBhIHBhcnRpciBkbyBETlMgZG8gREhDUCAoc3lzdGVtZC1uZXR3b3JrZCkKQWZ0ZXI9c3lzdGVtZC1uZXR3b3JrZC13YWl0LW9ubGluZS5zZXJ2aWNlCldhbnRzPXN5c3RlbWQtbmV0d29ya2Qtd2FpdC1vbmxpbmUuc2VydmljZQoKW1NlcnZpY2VdClR5cGU9b25lc2hvdApFeGVjU3RhcnQ9L3Vzci9sb2NhbC9zYmluL3ZtbS1yZXNvbHZjb25mClJlbWFpbkFmdGVyRXhpdD15ZXMKCltJbnN0YWxsXQpXYW50ZWRCeT1tdWx0aS11c2VyLnRhcmdldAo=' > /target/tmp/vmm-rc-svc.b64 ; \
+    in-target sh -c 'base64 -d /tmp/vmm-rc-svc.b64 > /etc/systemd/system/vmm-resolvconf.service && rm -f /tmp/vmm-rc-svc.b64' ; \
+    in-target systemctl enable vmm-resolvconf.service ; \
     in-target rm -f /etc/resolv.conf ; \
     printf 'nameserver %s\nnameserver %s\n' '{{ vm_dns_primary | default("1.1.1.1") }}' '{{ vm_dns_secondary | default("8.8.8.8") }}' > /target/etc/resolv.conf ; \
     in-target mkdir -p /var/lib/cloud/instance ; \
