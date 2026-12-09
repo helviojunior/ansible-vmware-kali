@@ -1,0 +1,95 @@
+# Preseed do debian-installer para o Kali Linux (ISO installer).
+# Gerado pelo tasks/seed.yml — não edite dentro do build/.
+# Referência: https://www.debian.org/releases/stable/amd64/apbs04.html
+
+### Localização e teclado
+d-i debian-installer/locale string en_US.UTF-8
+d-i localechooser/supported-locales multiselect en_US.UTF-8, pt_BR.UTF-8
+d-i keyboard-configuration/xkb-keymap select us
+
+### Rede
+d-i netcfg/choose_interface select auto
+d-i netcfg/get_hostname string {{ vm_hostname | default(vm_name) }}
+d-i netcfg/get_domain string local
+d-i netcfg/hostname string {{ vm_hostname | default(vm_name) }}
+# Sem prompts de rede sem fio/link.
+d-i netcfg/wireless_wep string
+d-i hw-detect/load_firmware boolean true
+
+### Espelho de pacotes (Kali rolling)
+d-i mirror/country string manual
+d-i mirror/http/hostname string http.kali.org
+d-i mirror/http/directory string /kali
+d-i mirror/http/proxy string
+d-i mirror/suite string kali-rolling
+
+### Relógio e fuso
+d-i clock-setup/utc boolean true
+d-i time/zone string America/Sao_Paulo
+d-i clock-setup/ntp boolean true
+
+### Contas
+# Root sem login direto por senha (acesso via sudo); a chave do root é instalada
+# no late_command e o sshd aceita chave (PermitRootLogin prohibit-password).
+d-i passwd/root-login boolean false
+d-i passwd/make-user boolean true
+d-i passwd/user-fullname string {{ vm_username }}
+d-i passwd/username string {{ vm_username }}
+d-i passwd/user-password-crypted password {% if vm_password_hash | default('') != '' %}{{ vm_password_hash }}{% else %}{{ vm_password | password_hash('sha512') }}{% endif %}
+
+d-i user-setup/allow-password-weak boolean true
+d-i user-setup/encrypt-home boolean false
+
+### Particionamento — disco inteiro, tudo numa partição (atomic), sem LVM
+d-i partman-auto/disk string /dev/sda
+d-i partman-auto/method string regular
+d-i partman-auto/choose_recipe select atomic
+d-i partman-partitioning/confirm_write_new_label boolean true
+d-i partman/choose_partition select finish
+d-i partman/confirm boolean true
+d-i partman/confirm_nooverwrite boolean true
+d-i partman-md/confirm boolean true
+d-i partman-partitioning/no_bootable_gpt_biosgrub boolean true
+
+### Instalação base
+d-i base-installer/install-recommends boolean true
+d-i apt-setup/use_mirror boolean true
+# Kali não usa a seleção de tarefas/metapacotes do tasksel aqui: a base fica
+# enxuta (headless) e as ferramentas entram depois, pelos playbooks do template.
+tasksel tasksel/first multiselect
+d-i pkgsel/run_tasksel boolean false
+d-i pkgsel/include string openssh-server open-vm-tools sudo python3 curl ca-certificates
+d-i pkgsel/upgrade select none
+popularity-contest popularity-contest/participate boolean false
+
+### GRUB
+d-i grub-installer/only_debian boolean true
+d-i grub-installer/with_other_os boolean true
+d-i grub-installer/bootdev string /dev/sda
+
+### Final — reinicia sem confirmar e sem ejetar (a ordem de boot disk,cdrom
+### cuida de não reabrir o instalador).
+d-i finish-install/reboot_in_progress note
+d-i cdrom-detect/eject boolean false
+
+### Pós-instalação (roda com o sistema de destino montado em /target)
+d-i preseed/late_command string \
+    in-target install -d -m 700 -o {{ vm_username }} -g {{ vm_username }} /home/{{ vm_username }}/.ssh ; \
+{% if vm_ssh_public_key | default('') != '' %}
+    echo '{{ vm_ssh_public_key }}' > /target/home/{{ vm_username }}/.ssh/authorized_keys ; \
+    in-target chown {{ vm_username }}:{{ vm_username }} /home/{{ vm_username }}/.ssh/authorized_keys ; \
+    in-target chmod 600 /home/{{ vm_username }}/.ssh/authorized_keys ; \
+    in-target install -d -m 700 /root/.ssh ; \
+    echo '{{ vm_ssh_public_key }}' > /target/root/.ssh/authorized_keys ; \
+    in-target chmod 600 /root/.ssh/authorized_keys ; \
+{% endif %}
+    echo '{{ vm_username }} ALL=(ALL) NOPASSWD:ALL' > /target/etc/sudoers.d/90-vmmanager ; \
+    in-target chmod 440 /etc/sudoers.d/90-vmmanager ; \
+    in-target systemctl enable ssh ; \
+    in-target systemctl enable open-vm-tools ; \
+    in-target mkdir -p /var/lib/cloud/instance ; \
+    in-target touch /var/lib/cloud/instance/boot-finished ; \
+{% if disable_ipv6 | default(true) %}
+    printf 'net.ipv6.conf.all.disable_ipv6 = 1\nnet.ipv6.conf.default.disable_ipv6 = 1\nnet.ipv6.conf.lo.disable_ipv6 = 1\n' > /target/etc/sysctl.d/99-disable-ipv6.conf ; \
+{% endif %}
+    true

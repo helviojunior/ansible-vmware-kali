@@ -1,0 +1,204 @@
+---
+# Monta a ISO de instalação desatendida: baixa a ISO *installer* do Kali, extrai,
+# injeta o preseed.cfg na raiz e acrescenta `auto=true priority=critical
+# preseed/file=/cdrom/preseed.cfg` na linha de comando do kernel do
+# debian-installer (isolinux p/ BIOS e grub p/ EFI) — sem isso o instalador para
+# nos prompts interativos.
+- name: Seed | Set dynamic vars
+  set_fact:
+    iso_name: "{{ vm_iso if (vm_iso | default('')) != '' else (vm_iso_url | urlsplit('path') | basename) }}"
+    cache_dir: "{{ iso_cache_dir | default('iso_cache') }}"
+    # Nomes de arquivo/diretório saem do slug, não do vm_name: nome de VM aceita
+    # espaço e acento, que quebram os comandos do xorriso e o caminho no datastore.
+    vm_slug: "{{ (vm_hostname | default(vm_name)) | regex_replace('[^A-Za-z0-9._-]+', '-') | regex_replace('^-+|-+$', '') | lower }}"
+
+- name: Seed | Set derived paths
+  set_fact:
+    # vm_iso_path é o arquivo já resolvido pelo cache global do orquestrador
+    # (vm_manager). Sem ele, o cache local do repo (iso_cache/) é usado.
+    iso_src: "{{ vm_iso_path if (vm_iso_path | default('')) != '' else (cache_dir ~ '/' ~ iso_name) }}"
+    build_dir: "build/{{ vm_slug }}"
+    iso_root: "build/{{ vm_slug }}/iso_root"
+    opts_file: "build/{{ vm_slug }}/mkisofs_opts.txt"
+    autoinstall_iso: "{{ vm_slug }}-autoinstall.iso"
+
+- name: Seed | Create local directories
+  ansible.builtin.file:
+    path: '{{ item }}'
+    state: directory
+  loop:
+    - '{{ cache_dir }}'
+    - '{{ build_dir }}'
+  delegate_to: localhost
+
+- name: Seed | Check the source ISO
+  ansible.builtin.stat:
+    path: '{{ iso_src }}'
+    checksum_algorithm: sha256
+    get_checksum: '{{ (vm_iso_sha256 | default("")) != "" }}'
+  register: iso_stat
+  delegate_to: localhost
+
+# Só baixa quando o arquivo não veio pronto: com vm_iso_path o orquestrador já
+# resolveu a ISO no cache global (e conferiu o sha256).
+- name: Seed | Download the Kali installer ISO
+  ansible.builtin.get_url:
+    url: '{{ vm_iso_url }}'
+    dest: '{{ iso_src }}'
+    checksum: "{{ ('sha256:' ~ vm_iso_sha256) if (vm_iso_sha256 | default('')) != '' else omit }}"
+    timeout: 120
+  delegate_to: localhost
+  when:
+    - not iso_stat.stat.exists
+    - vm_iso_url | default('') != ''
+  register: iso_download
+
+- name: Seed | Report the source ISO
+  ansible.builtin.debug:
+    msg: >-
+      ISO de origem: {{ iso_src }}
+      ({{ 'baixada agora' if (iso_download is defined and iso_download is changed) else 'reaproveitada do cache' }})
+
+- name: Seed | Check the source ISO again
+  ansible.builtin.stat:
+    path: '{{ iso_src }}'
+    checksum_algorithm: sha256
+    get_checksum: '{{ (vm_iso_sha256 | default("")) != "" }}'
+  register: iso_stat
+  delegate_to: localhost
+
+- name: Seed | Fail when the source ISO is missing
+  ansible.builtin.fail:
+    msg: 'ISO não encontrada em {{ iso_src }} — informe vm_iso_url ou deixe o arquivo no cache.'
+  when: not iso_stat.stat.exists
+
+- name: Seed | Fail when the cached ISO does not match the expected sha256
+  ansible.builtin.fail:
+    msg: 'sha256 da ISO em {{ iso_src }} não confere com vm_iso_sha256.'
+  when:
+    - (vm_iso_sha256 | default('')) != ''
+    - iso_stat.stat.checksum is defined
+    - iso_stat.stat.checksum != vm_iso_sha256
+
+- name: Seed | Extract the ISO
+  ansible.builtin.shell: |
+    set -e
+    rm -rf "{{ iso_root }}"
+    xorriso -osirrox on -indev "{{ iso_src }}" -extract / "{{ iso_root }}"
+    chmod -R u+w "{{ iso_root }}"
+  args:
+    creates: '{{ iso_root }}/isolinux/isolinux.cfg'
+  delegate_to: localhost
+
+- name: Seed | Render the preseed into the ISO root
+  ansible.builtin.template:
+    src: '../templates/preseed.cfg.j2'
+    dest: '{{ iso_root }}/preseed.cfg'
+    mode: '0644'
+  delegate_to: localhost
+
+# BIOS (isolinux): a VM é criada com boot_firmware bios, então é este o caminho
+# que de fato arranca. Sobrescreve o isolinux.cfg por uma config mínima que boota
+# direto o instalador automático — sem menu e sem espera.
+- name: Seed | Write the isolinux auto-install config (BIOS)
+  ansible.builtin.copy:
+    dest: '{{ iso_root }}/isolinux/isolinux.cfg'
+    mode: '0644'
+    content: |
+      path
+      default auto
+      prompt 0
+      timeout 10
+      label auto
+        kernel /install.amd/vmlinuz
+        append auto=true priority=critical preseed/file=/cdrom/preseed.cfg initrd=/install.amd/initrd.gz vga=788 --- quiet
+  delegate_to: localhost
+
+# EFI (grub): rede de segurança caso a VM seja criada/alterada para firmware EFI.
+# Prepende uma entrada automática e a deixa como default.
+- name: Seed | Check for a grub.cfg (EFI)
+  ansible.builtin.stat:
+    path: '{{ iso_root }}/boot/grub/grub.cfg'
+  register: grub_cfg
+  delegate_to: localhost
+
+- name: Seed | Prepend the grub auto-install entry (EFI)
+  ansible.builtin.shell: |
+    set -e
+    cfg="{{ iso_root }}/boot/grub/grub.cfg"
+    cat > "$cfg.auto" <<'EOF'
+    set timeout=3
+    set default=0
+    menuentry "Automated install (preseed)" {
+        linux /install.amd/vmlinuz auto=true priority=critical preseed/file=/cdrom/preseed.cfg vga=788 --- quiet
+        initrd /install.amd/initrd.gz
+    }
+    EOF
+    cat "$cfg" >> "$cfg.auto"
+    mv "$cfg.auto" "$cfg"
+  delegate_to: localhost
+  when: grub_cfg.stat.exists
+
+- name: Seed | Read the original volume id
+  ansible.builtin.shell: |
+    set -e
+    xorriso -indev "{{ iso_src }}" -pvd_info 2>/dev/null \
+      | sed -n 's/^Volume Id *: *//p' | head -n1
+  register: iso_label
+  changed_when: false
+  delegate_to: localhost
+
+# O próprio xorriso devolve as opções com que a ISO original foi gerada
+# (-report_el_torito as_mkisofs): volume id, El Torito BIOS, a partição EFI e a
+# system area. É o único jeito de regravar sem perder boot (BIOS + UEFI).
+- name: Seed | Read the original mkisofs options
+  ansible.builtin.shell: |
+    xorriso -indev "{{ iso_src }}" -report_el_torito as_mkisofs 2>/dev/null \
+      | grep -v '^ *#' > "{{ opts_file }}" || true
+  register: mkisofs_opts
+  changed_when: false
+  delegate_to: localhost
+
+- name: Seed | Check the reported options
+  ansible.builtin.shell: |
+    test -s "{{ opts_file }}" && grep -q -- '-b ' "{{ opts_file }}"
+  register: opts_ok
+  changed_when: false
+  failed_when: false
+  delegate_to: localhost
+
+- name: Seed | Build the autoinstall ISO
+  ansible.builtin.shell: |
+    set -e
+    rm -f "{{ autoinstall_iso }}"
+    {% if opts_ok.rc == 0 %}
+    # Reaproveita as opções da ISO original (BIOS + UEFI). O eval é necessário
+    # porque elas vêm com aspas; os caminhos vão requotados por dentro.
+    eval xorriso -as mkisofs $(cat "{{ opts_file }}") \
+      -o "'{{ autoinstall_iso }}'" "'{{ iso_root }}'"
+    {% else %}
+    # Sem o relatório: El Torito BIOS apenas (isolinux) — suficiente para a VM,
+    # que é criada com boot_firmware bios e boota do CD virtual.
+    xorriso -as mkisofs -r -V "{{ iso_label.stdout | trim | default('KALI', true) }}" \
+      -J -l \
+      -b isolinux/isolinux.bin \
+      -c isolinux/boot.cat \
+      -no-emul-boot -boot-load-size 4 -boot-info-table \
+      -o "{{ autoinstall_iso }}" \
+      "{{ iso_root }}"
+    {% endif %}
+  delegate_to: localhost
+
+- name: Seed | Check the generated ISO
+  ansible.builtin.stat:
+    path: '{{ autoinstall_iso }}'
+  register: autoinstall_iso_stat
+  delegate_to: localhost
+
+- name: Seed | Fail when the ISO was not generated
+  ansible.builtin.fail:
+    msg: 'A ISO de instalação desatendida não foi gerada ({{ autoinstall_iso }}).'
+  when: not autoinstall_iso_stat.stat.exists
+
+- debug:
+    msg: 'ISO de instalação pronta: {{ autoinstall_iso }} ({{ (autoinstall_iso_stat.stat.size / 1024 / 1024) | round | int }} MB)'

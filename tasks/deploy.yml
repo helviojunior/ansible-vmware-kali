@@ -1,0 +1,275 @@
+---
+# Mesmo slug do tasks/seed.yml: os facts do play anterior não chegam aqui, este
+# play roda num host adicionado por add_host.
+- name: "Set the VM slug"
+  set_fact:
+    vm_slug: "{{ (vm_hostname | default(vm_name)) | regex_replace('[^A-Za-z0-9._-]+', '-') | regex_replace('^-+|-+$', '') | lower }}"
+
+- name: "Set dynamic vars"
+  set_fact:
+    autoinstall_iso: '{{ vm_slug }}-autoinstall.iso'
+    build_dir: 'build/{{ vm_slug }}'
+    esxi_login: &esxi_login
+      - hostname: '{{ vcenter_address }}'
+      - username: '{{ vcenter_login }}'
+      - password: '{{ vcenter_password }}'
+      - datacenter: '{{ vcenter_datacenter }}'
+      - validate_certs: no
+
+- debug: msg="vSphere IP {{ vcenter_address }}"
+
+- name: Add vSphere
+  add_host:
+    name: '{{ vcenter_address }}'
+    ansible_connection: local
+
+- name: Gather vSphere schema information
+  community.vmware.vmware_datacenter_info:
+    <<: *esxi_login
+    schema: vsphere
+    properties:
+      - configStatus
+      - overallStatus
+  delegate_to: '{{ vcenter_address }}'
+  register: datacenter_info
+
+- name: Check VMWare datacenter status
+  fail: msg="Vmware datacenter is not Green"
+  when: "datacenter_info['datacenter_info'] is not defined or datacenter_info['datacenter_info'][0]['overallStatus'] is not defined or datacenter_info['datacenter_info'][0]['overallStatus'] != 'green'"
+
+- name: Gather datastore information
+  community.vmware.vmware_datastore_info:
+    <<: *esxi_login
+    schema: vsphere
+    properties:
+      - name
+      - overallStatus
+  delegate_to: '{{ vcenter_address }}'
+  register: datastore_info
+
+- name: Filter temp datastore
+  set_fact:
+    temp_datastore: "{{ datastore_info.datastores | json_query(jmesquery) | first }}"
+  vars:
+    jmesquery: "[? overallStatus==`green` && name==`datastore1`].name"
+
+- name: Filter selected datastore
+  set_fact:
+    selected_datastore: "{{ datastore_info.datastores | json_query(jmesquery) | first }}"
+  vars:
+    jmesquery: "[? overallStatus==`green` && name==`{{ vcenter_datastore }}`].name"
+
+- name: Check temp datastore status
+  fail: msg="Vmware datastore {{ temp_datastore }} not exists or is not green"
+  when: "temp_datastore is not defined or temp_datastore|length == 0"
+
+- name: Check selected datastore status
+  fail: msg="Vmware datastore {{ selected_datastore }} not exists or is not green"
+  when: "selected_datastore is not defined or selected_datastore|length == 0"
+
+- name: Create ISO directory at datastore {{ temp_datastore }}
+  community.vmware.vsphere_file:
+    <<: *esxi_login
+    datastore: '{{ temp_datastore }}'
+    path: ISO
+    state: directory
+  delegate_to: '{{ vcenter_address }}'
+
+- name: Set file path
+  set_fact:
+    file_path: 'ISO/{{ autoinstall_iso }}'
+
+# A ISO é regravada a cada deploy (o preseed carrega hostname, senha e chave da
+# VM), então ela sempre sobe — diferente da ISO original, que fica em cache local.
+- name: Copy the autoinstall ISO to {{ temp_datastore }}/ISO folder
+  community.vmware.vsphere_copy:
+    <<: *esxi_login
+    datastore: '{{ temp_datastore }}'
+    src: '{{ autoinstall_iso }}'
+    path: '{{ file_path }}'
+  delegate_to: '{{ vcenter_address }}'
+
+- name: Check uploaded ISO file
+  community.vmware.vsphere_file:
+    <<: *esxi_login
+    datastore: '{{ temp_datastore }}'
+    path: '{{ file_path }}'
+    state: file
+  delegate_to: '{{ vcenter_address }}'
+
+- name: Create a new Kali VM
+  community.vmware.vmware_guest:
+    <<: *esxi_login
+    folder: /
+    name: '{{ vm_name }}'
+    state: present
+    # Kali é baseado em Debian; o guest_id Debian evita avisos do vCenter.
+    guest_id: debian12_64Guest
+    # Descricao da VM no vCenter. O vm_name e um id (vm-<hex>), entao e aqui que
+    # fica o nome legivel dado pelo usuario.
+    annotation: '{{ vm_annotation | default("") }}'
+    cdrom:
+      - controller_number: 0
+        unit_number: 0
+        state: present
+        type: iso
+        iso_path: '[{{ temp_datastore }}] {{ file_path }}'
+    disk:
+      - size_gb: '{{ vm_disk_gb }}'
+        type: thin
+        datastore: '{{ selected_datastore }}'
+    hardware:
+      memory_mb: '{{ vm_memory_mb }}'
+      num_cpus: '{{ vm_num_cpus }}'
+      scsi: lsilogicsas
+    networks:
+      - name: '{{ vm_network }}'
+        device_type: vmxnet3
+    wait_for_ip_address: no
+  delegate_to: '{{ vcenter_address }}'
+  register: deploy_vm
+
+# disk antes de cdrom: no primeiro boot o disco está vazio (sem MBR) e a BIOS
+# cai no CD; depois da instalação ela passa a bootar do disco sem depender de o
+# instalador ejetar a mídia.
+- name: Change virtual machine's boot order and related parameters
+  community.vmware.vmware_guest_boot_manager:
+    hostname: '{{ vcenter_address }}'
+    username: '{{ vcenter_login }}'
+    password: '{{ vcenter_password }}'
+    validate_certs: no
+    name: '{{ vm_name }}'
+    boot_delay: 1000
+    enter_bios_setup: False
+    boot_retry_enabled: True
+    boot_retry_delay: 20000
+    boot_firmware: bios
+    secure_boot_enabled: False
+    boot_order:
+      - disk
+      - cdrom
+      - ethernet
+  delegate_to: '{{ vcenter_address }}'
+  register: vm_boot_order
+
+# vmware_guest_powerstate saiu de cena na community.vmware 7.0.0; a vmware.vmware
+# ja vem instalada como dependencia dela.
+- name: Power-On the virtual machine
+  vmware.vmware.vm_powerstate:
+    <<: *esxi_login
+    name: '{{ vm_name }}'
+    state: powered-on
+  delegate_to: '{{ vcenter_address }}'
+  register: powerstate
+
+# O debian-installer NÃO roda open-vm-tools durante a instalação, então o guest
+# só reporta um hostName depois que o sistema instalado sobe (com o open-vm-tools
+# que o preseed instala). Esperamos o guest reportar o nosso vm_hostname — é o
+# sinal de que a instalação terminou e a VM reiniciou no sistema final.
+#
+# O schema 'summary' do módulo NÃO expõe esse campo (devolve hw_*, ipv4,
+# guest_tools_status...), por isso aqui vai o schema 'vsphere' pedindo
+# guest.hostName direto da API.
+- name: Wait for the install to finish (up to 60 min)
+  community.vmware.vmware_guest_info:
+    <<: *esxi_login
+    name: '{{ vm_name }}'
+    schema: vsphere
+    properties:
+      - guest.hostName
+      - guest.ipAddress
+  delegate_to: '{{ vcenter_address }}'
+  register: vmfacts
+  retries: 240
+  delay: 15
+  until: >-
+    (vmfacts.instance.guest.hostName | default('', true) | lower).split('.')[0]
+    == ((vm_hostname | default(vm_name)) | lower)
+
+- name: Wait for the VM's IP Address via VMware tools
+  community.vmware.vmware_guest_info:
+    <<: *esxi_login
+    name: '{{ vm_name }}'
+    schema: vsphere
+    properties:
+      - guest.ipAddress
+  delegate_to: '{{ vcenter_address }}'
+  register: vmfacts
+  retries: 30
+  delay: 15
+  until: >-
+    (vmfacts.instance.guest.ipAddress | default('', true)) != ''
+    and ':' not in (vmfacts.instance.guest.ipAddress | default('', true))
+
+- name: Get IP
+  set_fact:
+    kali_ip: "{{ vmfacts.instance.guest.ipAddress }}"
+
+- debug: msg="IP Address - {{ kali_ip }}"
+
+- name: Detach CDROM
+  community.vmware.vmware_guest:
+    <<: *esxi_login
+    folder: /
+    name: '{{ vm_name }}'
+    state: present
+    cdrom:
+      - controller_number: 0
+        unit_number: 0
+        state: present
+        type: none
+  delegate_to: '{{ vcenter_address }}'
+  register: deploy_vm
+
+- name: Remove the autoinstall ISO from the datastore
+  community.vmware.vsphere_file:
+    <<: *esxi_login
+    datastore: '{{ temp_datastore }}'
+    path: '{{ file_path }}'
+    state: absent
+  delegate_to: '{{ vcenter_address }}'
+  ignore_errors: true
+
+# A ISO de autoinstall e a árvore extraída são descartáveis — a ISO é regravada a
+# cada deploy porque carrega o hostname, a senha e a chave da VM. Só a ISO
+# original continua em cache (iso_cache/). Use -e keep_build_files=true para
+# manter tudo e depurar o preseed.
+- name: Remove the local autoinstall artifacts
+  ansible.builtin.file:
+    path: '{{ item }}'
+    state: absent
+  loop:
+    - '{{ autoinstall_iso }}'
+    - '{{ build_dir }}'
+  delegate_to: localhost
+  when: not (keep_build_files | default(false) | bool)
+
+- name: "Set new kali inventory host group"
+  set_fact:
+    host_group: 'new_kali'
+  when: host_group is not defined or host_group == ''
+
+# Só entra no inventário quando há chave privada: sem ela o play de teste não
+# teria como autenticar (o vm_manager segue com os seus próprios playbooks).
+- name: Add new VM Kali to Ansible Hosts
+  add_host:
+    name: '{{ kali_ip }}'
+    group: '{{ host_group }}'
+    ansible_connection: ssh
+    ansible_user: '{{ vm_username }}'
+    ansible_ssh_private_key_file: '{{ vm_ssh_private_key_file }}'
+    ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'
+    ansible_python_interpreter: "/usr/bin/python3"
+  when: vm_ssh_private_key_file | default('') != ''
+
+- name: Create local directory 'output'
+  ansible.builtin.file:
+    path: output
+    state: directory
+  delegate_to: localhost
+
+- name: Save host IP
+  copy:
+    dest: "output/{{ vm_name }}_ip.txt"
+    content: "{{ kali_ip }}"
+  delegate_to: localhost
