@@ -202,7 +202,7 @@
       - guest.ipAddress
   delegate_to: '{{ vcenter_address }}'
   register: vmfacts
-  retries: 30
+  retries: 40
   delay: 15
   until: >-
     (vmfacts.instance.guest.ipAddress | default('', true)) != ''
