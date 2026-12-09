@@ -214,6 +214,11 @@
 
 - debug: msg="IP Address - {{ kali_ip }}"
 
+# Desanexar o CD com a VM ligada às vezes falha ("Connection control operation
+# failed for disk 'ide0:0'") quando o host pede ao guest para liberar a mídia e a
+# operação é recusada/transiente (open-vm-tools ainda subindo). É só limpeza — a VM
+# já está instalada, com IP, e boota do disco (ordem disk,cdrom). Então: tenta
+# algumas vezes e, se ainda falhar, segue sem abortar o deploy.
 - name: Detach CDROM
   community.vmware.vmware_guest:
     <<: *esxi_login
@@ -226,7 +231,11 @@
         state: present
         type: none
   delegate_to: '{{ vcenter_address }}'
-  register: deploy_vm
+  register: cdrom_detach
+  retries: 6
+  delay: 10
+  until: cdrom_detach is succeeded
+  ignore_errors: true
 
 - name: Remove the autoinstall ISO from the datastore
   community.vmware.vsphere_file:
